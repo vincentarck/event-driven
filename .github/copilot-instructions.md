@@ -1,0 +1,28 @@
+# Workflow Orchestrator – Copilot Notes
+- **Architecture** Orchestrator entrypoint at `cmd/orchestrator/main.go` wires Pg pool + RabbitMQ publisher, exposes chi router from `internal/api/handlers.go`.
+- **Worker** Separate binary in `cmd/worker/main.go` consumes `edw.tasks`, runs `sleep`/`http` handlers, then POSTs `/tasks/{id}/complete|fail` back to orchestrator.
+- **Domain Types** Workflow + task schema live in `pkg/types/phase1.go`; keep handler contracts aligned with this struct.
+- **HTTP Surface** `internal/api.App` registers POST `/workflows`, POST `/executions`, GET `/executions/{id}`, POST `/tasks/{id}/complete`, POST `/tasks/{id}/fail`.
+- **Workflow Creation** `postWorkflows` accepts YAML or JSON (see `internal/api/isYAML`) and persists via `persistence.InsertWorkflow` with UUIDs from `github.com/google/uuid`.
+- **YAML Handling** The canonical YAML→JSON conversion logic is `parseYAMLToJSON`; see also the practice implementation under `exercises/phase1/workflow_todo.go`.
+- **Validation Rules** `validateWorkflow` mirrors Phase 1 contract from `docs/phase1-setup.md`; reuse or update tests in `exercises/phase1/workflow_validate_test.go` when tightening validation.
+- **Execution Flow** `postExecutions` loads the stored definition, creates rows through `CreateExecution` + `CreateExecutionTask`, marks the first task RUNNING, and publishes via `queue.Publisher`.
+- **Queue Payload** `internal/queue/publisher.go` marshals `queue.TaskMessage`; worker uses an equivalent struct—keep fields in sync when evolving the payload.
+- **Task Progression** Callback handlers are stubs today; extend them to update task status through `persistence.UpdateTaskStatus` and enqueue the next task.
+- **Paged Types** sqlc generates `pgtype.UUID`/`pgtype.Timestamptz`; convert to strings/timestamps at the API boundary (see `getExecution` for current gaps returning raw `pgtype` values).
+- **Persistence Layer** Generated code lives in `internal/persistence`; modify SQL under `sqlc/queries/*.sql` then run `sqlc generate` (Make target: `make sqlc-generate`).
+- **Database Schema** Single migration `migrations/0001_init.sql` defines `workflows`, `executions`, `execution_tasks`; prefer altering via new migrations instead of editing the baseline.
+- **RabbitMQ Wiring** Queue name constant `queue.QueueName`; publisher enforces durable queue + `DeliveryMode` persistent—mirror these options in any new consumers.
+- **Configuration** `mustEnv` helpers default to Compose hostnames (`postgres`, `rabbitmq`); update `.env` or container env vars rather than hardcoding elsewhere.
+- **Docs as Source of Truth** Phase requirements and acceptance checks are captured in `docs/phase1-setup.md`; align implementation and tests with that document.
+- **Sample Data** `sample_workflow.yaml` provides a known-good definition for manual `POST /workflows` + `POST /executions` smoke tests.
+- **Dev Workflows** Use `docker compose up -d` (or `make compose-up`) to boot Postgres/RabbitMQ; orchestrator/worker containers are built from the same Dockerfile.
+- **Local Runs** Inside Codespaces, run `go run ./cmd/orchestrator` with `DB_DSN=postgres://edw:edwpass@postgres:5432/edw?sslmode=disable`; worker can run via `go run ./cmd/worker` once RabbitMQ is reachable.
+- **Testing** `go test ./...` currently skips drills; un-skip specific tests in `exercises/phase1/*.go` to practice or to prevent regressions when editing shared helpers.
+- **Logging & Retries** Orchestrator retries RabbitMQ connection up to ~10s in `main.go`; keep similar retry/backoff patterns for other external clients.
+- **Error Model** API helpers return JSON `{error: string}`; preserve this shape and HTTP codes when adding endpoints.
+- **Queue Backpressure** Both publisher and worker set `Qos(1,0,false)`—ensure future consumers honor prefetch=1 for fairness unless requirements change.
+- **Scripts & Tooling** `Makefile` includes `migrate-up`, `compose-build`, `verify-db`; prefer these targets over ad-hoc commands so onboarding stays consistent.
+- **Exercise Folder** `exercises/phase1` mirrors production helpers; changes there should be reflected in `internal/api`/`queue` as you graduate TODOs into the live code.
+- **Pending TODOs** `postTaskComplete`/`postTaskFail` and portions of `validateWorkflow` still return placeholder logic—plan follow-up work before declaring Phase 1 complete.
+- **Review Tip** Watch for direct exposure of `pgtype` structs and missing `started_at/finished_at` updates when expanding task lifecycle handling.

@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: postgres:15
+    container_name: edw_postgres
+    environment:
+      POSTGRES_USER: edw
+      POSTGRES_PASSWORD: edwpass
+      POSTGRES_DB: edw
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edw -d edw"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: edw_rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: edw
+      RABBITMQ_DEFAULT_PASS: edwpass
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  orchestrator:
+    build: .
+    container_name: edw_orchestrator
+    environment:
+      DB_DSN: postgres://edw:edwpass@postgres:5432/edw?sslmode=disable
+      RABBITMQ_URL: amqp://edw:edwpass@rabbitmq:5672/
+      HTTP_ADDR: :8080
+      CALLBACK_BASE_URL: http://orchestrator:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+
+  worker:
+    build: .
+    container_name: edw_worker
+    environment:
+      RABBITMQ_URL: amqp://edw:edwpass@rabbitmq:5672/
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  pgdata:

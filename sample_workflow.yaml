@@ -1,0 +1,15 @@
+name: "http_and_sleep_demo"
+tasks:
+  - name: "prepare"
+    type: "sleep"
+    params:
+      duration_ms: 500
+  - name: "call_api"
+    type: "http"
+    params:
+      method: "GET"
+      url: "https://httpbin.org/status/200"
+  - name: "finalize"
+    type: "sleep"
+    params:
+      duration_ms: 300
