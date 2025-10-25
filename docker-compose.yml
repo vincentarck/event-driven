@@ -45,6 +45,7 @@ services:
   worker:
     build: .
     container_name: edw_worker
+    entrypoint: ["/usr/local/bin/worker"]
     environment:
       RABBITMQ_URL: amqp://edw:edwpass@rabbitmq:5672/
     depends_on:
